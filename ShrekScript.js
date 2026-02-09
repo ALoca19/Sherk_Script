@@ -4,68 +4,88 @@ async function enviarScript(scriptText) {
     .map(line => line.trim())
     .filter(line => line);
 
+  if (lines.length === 0) {
+    console.log("No hay mensajes para enviar");
+    return 0;
+  }
+
   const main = document.querySelector("#main");
   if (!main) throw new Error("No se encontró #main – abre un chat");
 
   const textarea = main.querySelector('div[contenteditable="true"][data-tab="10"], div[contenteditable="true"]');
   if (!textarea) throw new Error("No se encontró el cuadro de texto");
 
-  for (const line of lines) {
-    console.log(`→ Enviando: "${line}"`);
+  const BATCH_SIZE = 10;
+  const pausa5MInutos = 300000; // 5 minutos
+  const pausa2MinutosMs = 120000; // 2 minutos
+  const pausa1MinutoMs = 60000; // 1 minuto
 
-    // Limpiar y escribir
-    textarea.innerHTML = '';
-    textarea.focus();
-    document.execCommand('insertText', false, line);
-    textarea.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  let enviadosTotal = 0;
 
-    await new Promise(r => setTimeout(r, 250)); // espera render del botón
+  for (let i = 0; i < lines.length; i += BATCH_SIZE) {
+    const batch = lines.slice(i, i + BATCH_SIZE);
+    console.log(`Iniciando batch ${Math.floor(i / BATCH_SIZE) + 1} (${batch.length} mensajes)`);
 
-    // Selector principal basado en lo que TÚ ves
-    let sendButton = main.querySelector('button[aria-label="Enviar"]');
+    for (const line of batch) {
+      console.log(`→ Enviando: "${line}"`);
 
-    // Si tu WhatsApp está en inglés, prueba este en vez del de arriba
-    // let sendButton = main.querySelector('button[aria-label="Send"]');
+      // Limpiar y escribir el mensaje
+      textarea.innerHTML = '';
+      textarea.focus();
+      document.execCommand('insertText', false, line);
+      textarea.dispatchEvent(new InputEvent('input', { bubbles: true }));
 
-    // Fallbacks por si cambia
-    if (!sendButton) sendButton = main.querySelector('button[aria-label*="Enviar"], button[aria-label*="Send"]');
-    if (!sendButton) sendButton = main.querySelector('[data-testid="send"]');
-    if (!sendButton) sendButton = main.querySelector('[data-icon="send"]');
-    if (!sendButton) sendButton = main.querySelector('button[data-tab="11"]');
+      await new Promise(r => setTimeout(r, 250 + Math.random() * 150)); // 250–400 ms random
 
-    if (!sendButton) {
-      console.error("No se encontró botón. Footer debug:");
-      const footer = main.querySelector('footer');
-      if (footer) console.log(footer.innerHTML.substring(0, 800));
-      throw new Error("Botón enviar no encontrado – revisa debug arriba");
+      // Buscar botón (tu selector que ya funcionó)
+      let sendButton = main.querySelector('button[aria-label="Enviar"]');
+
+      if (!sendButton) sendButton = main.querySelector('button[aria-label*="Enviar"], button[aria-label*="Send"]');
+      if (!sendButton) sendButton = main.querySelector('[data-testid="send"]');
+      if (!sendButton) sendButton = main.querySelector('[data-icon="send"]');
+      if (!sendButton) sendButton = main.querySelector('button[data-tab="11"]');
+
+      if (!sendButton) {
+        console.error("No se encontró botón. Debug footer:");
+        const footer = main.querySelector('footer');
+        if (footer) console.log(footer.innerHTML.substring(0, 800));
+        throw new Error("Botón enviar no encontrado");
+      }
+
+      // Esperar si está deshabilitado
+      while (sendButton.disabled || sendButton.getAttribute('aria-disabled') === 'true') {
+        console.warn("Botón deshabilitado, esperando...");
+        await new Promise(r => setTimeout(r, 400));
+      }
+
+      sendButton.click();
+
+      // Esperar confirmación de envío
+      await new Promise(resolve => {
+        const start = Date.now();
+        const iv = setInterval(() => {
+          if (!textarea.textContent.trim() || (Date.now() - start > 6000)) {
+            clearInterval(iv);
+            resolve();
+          }
+        }, 80);
+      });
+
+      enviadosTotal++;
+
+      // Pequeña pausa entre mensajes del mismo batch (para no parecer tan robot)
+      await new Promise(r => setTimeout(r, 800 + Math.random() * 1200)); // 0.8–2 segundos random
     }
 
-    console.log("Botón OK ✓", sendButton.outerHTML.substring(0, 180) + "...");
-
-    // Espera si está deshabilitado (por si no hay texto)
-    while (sendButton.disabled || sendButton.getAttribute('aria-disabled') === 'true') {
-      console.warn("Botón deshabilitado... esperando 400ms");
-      await new Promise(r => setTimeout(r, 400));
+    // Pausa larga DESPUÉS de enviar el batch completo
+    if (i + BATCH_SIZE < lines.length) {
+      console.log(`Batch terminado (${enviadosTotal} enviados en total). Pausa de 5 minutos...`);
+      await new Promise(r => setTimeout(r, pausa2MinutosMs));
     }
-
-    sendButton.click();
-
-    // Espera a que el input se limpie (mensaje enviado)
-    await new Promise(resolve => {
-      const start = Date.now();
-      const iv = setInterval(() => {
-        if (!textarea.textContent.trim() || (Date.now() - start > 6000)) {
-          clearInterval(iv);
-          resolve();
-        }
-      }, 80);
-    });
-
-    await new Promise(r => setTimeout(r, 500)); // pausa entre mensajes para no parecer bot
   }
 
-  console.log(`¡Bombardeo terminado! ${lines.length} mensajes enviados 😈`);
-  return lines.length;
+  console.log(`¡Bombardeo terminado! ${enviadosTotal} mensajes enviados 😈`);
+  return enviadosTotal;
 }
 
 
